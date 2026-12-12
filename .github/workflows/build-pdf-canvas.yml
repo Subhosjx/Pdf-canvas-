@@ -43,6 +43,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pdf-canvas-apk
-          path: apk/PdfCanvas.apk
+          path: |
+            apk/PdfCanvas.apk
+            apk/pubspec.lock
           if-no-files-found: error
           retention-days: 30
