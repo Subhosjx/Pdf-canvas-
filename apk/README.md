@@ -2,7 +2,9 @@
 
 A Flutter Android app for arranging and reading multiple PDFs in a scrollable,
 dot-grid workspace. Import multiple files at once, drag each document by its
-header, pinch to zoom inside a PDF, and add notes that stay on the canvas.
+header, scroll and zoom PDFs independently, and add notes that stay on the
+canvas. Named workspaces automatically save their PDFs, positions, page/zoom
+state, notes, and canvas position for reopening later.
 
 ## Build an installable APK
 
@@ -35,7 +37,9 @@ adb install -r PdfCanvas.apk
 ## Use
 
 - Tap **Open PDFs** to select one or several PDF files.
-- Drag a PDF by its top bar to arrange the canvas; pinch inside its page to zoom.
+- Drag a PDF by its title bar to arrange the canvas; scroll pages and pinch to
+  zoom independently inside each viewer. Drag blank canvas space to pan it.
 - Tap the note button in the top bar to edit a canvas note. Saved notes appear as
   a draggable sticky note.
-- Scroll the workspace horizontally or vertically to move around the canvas.
+- Use **Workspaces** to switch between saved workspaces or create a new one.
+- Workspace changes save automatically; tap the save button to save immediately.

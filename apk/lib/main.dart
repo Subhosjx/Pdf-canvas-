@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -44,14 +48,86 @@ class PdfCanvasApp extends StatelessWidget {
 
 class _PdfDocument {
   _PdfDocument({
+    required this.id,
     required this.name,
     required this.path,
     required this.position,
+    this.pageNumber = 1,
+    this.zoom,
   });
 
+  final String id;
   final String name;
   final String path;
   Offset position;
+  int pageNumber;
+  double? zoom;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'path': path,
+    'position': [position.dx, position.dy],
+    'pageNumber': pageNumber,
+    'zoom': zoom,
+  };
+
+  factory _PdfDocument.fromJson(Map<String, Object?> json) => _PdfDocument(
+    id: json['id']! as String,
+    name: json['name']! as String,
+    path: json['path']! as String,
+    position: _offsetFromJson(json['position'], const Offset(28, 30)),
+    pageNumber: (json['pageNumber'] as num?)?.toInt() ?? 1,
+    zoom: (json['zoom'] as num?)?.toDouble(),
+  );
+}
+
+class _Workspace {
+  _Workspace({
+    required this.id,
+    required this.name,
+    List<_PdfDocument>? documents,
+    this.notes = '',
+    this.notePosition = const Offset(420, 34),
+    this.canvasPosition = Offset.zero,
+  }) : documents = documents ?? [];
+
+  final String id;
+  final String name;
+  final List<_PdfDocument> documents;
+  String notes;
+  Offset notePosition;
+  Offset canvasPosition;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'notes': notes,
+    'notePosition': [notePosition.dx, notePosition.dy],
+    'canvasPosition': [canvasPosition.dx, canvasPosition.dy],
+    'documents': documents.map((document) => document.toJson()).toList(),
+  };
+
+  factory _Workspace.fromJson(Map<String, Object?> json) => _Workspace(
+    id: json['id']! as String,
+    name: json['name']! as String,
+    notes: json['notes'] as String? ?? '',
+    notePosition: _offsetFromJson(json['notePosition'], const Offset(420, 34)),
+    canvasPosition: _offsetFromJson(json['canvasPosition'], Offset.zero),
+    documents: (json['documents'] as List<Object?>? ?? [])
+        .map((item) => _PdfDocument.fromJson(item! as Map<String, Object?>))
+        .toList(),
+  );
+}
+
+Offset _offsetFromJson(Object? value, Offset fallback) {
+  if (value is List<Object?> &&
+      value.length == 2 &&
+      value[0] is num &&
+      value[1] is num) {
+    return Offset((value[0]! as num).toDouble(), (value[1]! as num).toDouble());
+  }
+  return fallback;
 }
 
 class WorkspaceScreen extends StatefulWidget {
@@ -61,25 +137,210 @@ class WorkspaceScreen extends StatefulWidget {
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
 }
 
-class _WorkspaceScreenState extends State<WorkspaceScreen> {
+class _WorkspaceScreenState extends State<WorkspaceScreen>
+    with WidgetsBindingObserver {
   static const _canvasSize = Size(1600, 1300);
-  static const _notesKey = 'workspace_notes';
+  static const _workspacesKey = 'saved_workspaces';
+  static const _activeWorkspaceKey = 'active_workspace';
+  static const _cardSize = Size(344, 520);
 
-  final List<_PdfDocument> _documents = [];
-  String _notes = '';
+  final List<_Workspace> _workspaces = [];
+  final ScrollController _horizontalCanvasController = ScrollController();
+  final ScrollController _verticalCanvasController = ScrollController();
+  Timer? _saveTimer;
+  SharedPreferences? _preferences;
+  String? _activeWorkspaceId;
+  int? _canvasPanPointer;
+  Offset? _lastCanvasPointer;
+  Size _canvasViewportSize = Size.zero;
+  bool _isRestoring = true;
   bool _isPickingFiles = false;
+
+  _Workspace get _workspace =>
+      _workspaces.firstWhere((workspace) => workspace.id == _activeWorkspaceId);
 
   @override
   void initState() {
     super.initState();
-    _restoreNotes();
+    WidgetsBinding.instance.addObserver(this);
+    _horizontalCanvasController.addListener(_saveCanvasPosition);
+    _verticalCanvasController.addListener(_saveCanvasPosition);
+    _restoreWorkspaces();
   }
 
-  Future<void> _restoreNotes() async {
-    final preferences = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() => _notes = preferences.getString(_notesKey) ?? '');
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _saveTimer?.cancel();
+    _horizontalCanvasController
+      ..removeListener(_saveCanvasPosition)
+      ..dispose();
+    _verticalCanvasController
+      ..removeListener(_saveCanvasPosition)
+      ..dispose();
+    super.dispose();
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(_saveWorkspaces());
+    }
+  }
+
+  Future<void> _restoreWorkspaces() async {
+    try {
+      _preferences = await SharedPreferences.getInstance();
+      final saved = _preferences!.getString(_workspacesKey);
+      if (saved != null) {
+        final decoded = jsonDecode(saved) as List<Object?>;
+        _workspaces.addAll(
+          decoded.map(
+            (item) => _Workspace.fromJson(item! as Map<String, Object?>),
+          ),
+        );
+      }
+
+      if (_workspaces.isEmpty) {
+        _workspaces.add(
+          _Workspace(
+            id: DateTime.now().microsecondsSinceEpoch.toString(),
+            name: 'My Workspace',
+            notes: _preferences!.getString('workspace_notes') ?? '',
+          ),
+        );
+      }
+
+      final savedActiveId = _preferences!.getString(_activeWorkspaceKey);
+      _activeWorkspaceId =
+          _workspaces.any((workspace) => workspace.id == savedActiveId)
+          ? savedActiveId
+          : _workspaces.first.id;
+      _isRestoring = false;
+      if (mounted) setState(() {});
+      _restoreCanvasPosition();
+      _scheduleSave();
+    } catch (error) {
+      _isRestoring = false;
+      if (mounted) {
+        setState(() {
+          _workspaces
+            ..clear()
+            ..add(_newWorkspace('My Workspace'));
+          _activeWorkspaceId = _workspaces.first.id;
+        });
+        _showMessage('Could not restore saved workspace: $error');
+      }
+    }
+  }
+
+  void _saveCanvasPosition() {
+    if (_isRestoring ||
+        !_horizontalCanvasController.hasClients ||
+        !_verticalCanvasController.hasClients) {
+      return;
+    }
+    _workspace.canvasPosition = Offset(
+      _horizontalCanvasController.offset,
+      _verticalCanvasController.offset,
+    );
+    _scheduleSave();
+  }
+
+  void _restoreCanvasPosition() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_horizontalCanvasController.hasClients ||
+          !_verticalCanvasController.hasClients) {
+        return;
+      }
+      final position = _workspace.canvasPosition;
+      _horizontalCanvasController.jumpTo(
+        position.dx
+            .clamp(0, _horizontalCanvasController.position.maxScrollExtent)
+            .toDouble(),
+      );
+      _verticalCanvasController.jumpTo(
+        position.dy
+            .clamp(0, _verticalCanvasController.position.maxScrollExtent)
+            .toDouble(),
+      );
+    });
+  }
+
+  void _scheduleSave() {
+    if (_isRestoring || _activeWorkspaceId == null) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 450), _saveWorkspaces);
+  }
+
+  Future<void> _saveWorkspaces({bool showConfirmation = false}) async {
+    _saveTimer?.cancel();
+    if (_isRestoring || _activeWorkspaceId == null) return;
+    try {
+      _preferences ??= await SharedPreferences.getInstance();
+      final saved = await _preferences!.setString(
+        _workspacesKey,
+        jsonEncode(_workspaces.map((workspace) => workspace.toJson()).toList()),
+      );
+      final savedActive = await _preferences!.setString(
+        _activeWorkspaceKey,
+        _activeWorkspaceId!,
+      );
+      if (!saved || !savedActive) {
+        throw StateError('Storage did not confirm the workspace save.');
+      }
+      if (showConfirmation && mounted) _showMessage('Workspace saved');
+    } catch (error) {
+      if (mounted) _showMessage('Could not save workspace: $error');
+    }
+  }
+
+  _Workspace _newWorkspace(String name) => _Workspace(
+    id: DateTime.now().microsecondsSinceEpoch.toString(),
+    name: name,
+  );
+
+  Future<void> _manageWorkspaces() async {
+    final result = await showDialog<_WorkspaceDialogResult>(
+      context: context,
+      builder: (context) => _WorkspaceDialog(
+        workspaces: _workspaces,
+        activeWorkspaceId: _activeWorkspaceId,
+      ),
+    );
+    if (!mounted || result == null) return;
+
+    if (result.newWorkspaceName != null) {
+      _workspace.canvasPosition = _currentCanvasPosition;
+      final workspace = _newWorkspace(result.newWorkspaceName!);
+      setState(() {
+        _workspaces.add(workspace);
+        _activeWorkspaceId = workspace.id;
+      });
+      _restoreCanvasPosition();
+      _scheduleSave();
+    } else if (result.workspaceId != null &&
+        result.workspaceId != _activeWorkspaceId) {
+      await _saveWorkspaces();
+      setState(() {
+        _workspace.canvasPosition = _currentCanvasPosition;
+        _activeWorkspaceId = result.workspaceId;
+      });
+      _restoreCanvasPosition();
+    }
+  }
+
+  Offset get _currentCanvasPosition => Offset(
+    _horizontalCanvasController.hasClients
+        ? _horizontalCanvasController.offset
+        : _workspace.canvasPosition.dx,
+    _verticalCanvasController.hasClients
+        ? _verticalCanvasController.offset
+        : _workspace.canvasPosition.dy,
+  );
 
   Future<void> _pickPdfs() async {
     if (_isPickingFiles) return;
@@ -91,30 +352,40 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       );
       if (files.isEmpty || !mounted) return;
 
-      final existingPaths = _documents.map((document) => document.path).toSet();
+      final appDirectory = await getApplicationDocumentsDirectory();
+      final pdfDirectory = Directory('${appDirectory.path}/pdf_canvas_files');
+      await pdfDirectory.create(recursive: true);
+
       final newDocuments = <_PdfDocument>[];
       for (final file in files) {
-        final path = file.path;
-        if (path == null) {
-          throw StateError('Could not access "${file.name}". Please select it again.');
+        final id = DateTime.now().microsecondsSinceEpoch.toString();
+        final safeName = file.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+        final storedFile = File('${pdfDirectory.path}/$id-$safeName');
+        if (file.path != null) {
+          await File(file.path!).copy(storedFile.path);
+        } else {
+          await storedFile.writeAsBytes(await file.readAsBytes(), flush: true);
         }
-        if (existingPaths.add(path)) {
-          final index = _documents.length + newDocuments.length;
-          newDocuments.add(
-            _PdfDocument(
-              name: file.name,
-              path: path,
-              position: Offset(
-                28 + (index % 10) * 34,
-                30 + (index % 10) * 38,
-              ),
+        newDocuments.add(
+          _PdfDocument(
+            id: id,
+            name: file.name,
+            path: storedFile.path,
+            position: Offset(
+              28 +
+                  ((_workspace.documents.length + newDocuments.length) % 10) *
+                      34,
+              30 +
+                  ((_workspace.documents.length + newDocuments.length) % 10) *
+                      38,
             ),
-          );
-        }
+          ),
+        );
       }
 
-      if (newDocuments.isNotEmpty) {
-        setState(() => _documents.addAll(newDocuments));
+      if (newDocuments.isNotEmpty && mounted) {
+        setState(() => _workspace.documents.addAll(newDocuments));
+        _scheduleSave();
       }
     } catch (error) {
       if (mounted) _showMessage('Could not open PDFs: $error');
@@ -124,7 +395,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> _editNotes() async {
-    final controller = TextEditingController(text: _notes);
+    final controller = TextEditingController(text: _workspace.notes);
     final updatedNotes = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -162,26 +433,138 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     controller.dispose();
 
     if (updatedNotes == null || !mounted) return;
-    try {
-      final preferences = await SharedPreferences.getInstance();
-      await preferences.setString(_notesKey, updatedNotes);
-      if (mounted) setState(() => _notes = updatedNotes);
-    } catch (error) {
-      if (mounted) _showMessage('Could not save your note: $error');
-    }
+    setState(() => _workspace.notes = updatedNotes);
+    _scheduleSave();
   }
 
   void _moveDocument(_PdfDocument document, Offset delta) {
     setState(() {
       document.position = Offset(
         (document.position.dx + delta.dx)
-            .clamp(0, _canvasSize.width - 360)
+            .clamp(0, _canvasSize.width - _cardSize.width)
             .toDouble(),
         (document.position.dy + delta.dy)
-            .clamp(0, _canvasSize.height - 520)
+            .clamp(0, _canvasSize.height - _cardSize.height)
             .toDouble(),
       );
     });
+    _scheduleSave();
+  }
+
+  void _bringDocumentToFront(_PdfDocument document) {
+    if (_workspace.documents.last == document) return;
+    setState(() {
+      _workspace.documents
+        ..remove(document)
+        ..add(document);
+    });
+    _scheduleSave();
+  }
+
+  void _closeDocument(_PdfDocument document) {
+    setState(() => _workspace.documents.remove(document));
+    _scheduleSave();
+  }
+
+  void _onCanvasPointerDown(PointerDownEvent event) {
+    if (event.localPosition.dx >= _canvasViewportSize.width - 16 ||
+        event.localPosition.dy >= _canvasViewportSize.height - 16) {
+      return;
+    }
+    if (_isCanvasObjectAt(event.localPosition + _currentCanvasPosition)) return;
+    _canvasPanPointer = event.pointer;
+    _lastCanvasPointer = event.localPosition;
+  }
+
+  bool _isCanvasObjectAt(Offset canvasPosition) {
+    final overDocument = _workspace.documents.any(
+      (document) => Rect.fromLTWH(
+        document.position.dx,
+        document.position.dy,
+        _cardSize.width,
+        _cardSize.height,
+      ).contains(canvasPosition),
+    );
+    final overNote =
+        _workspace.notes.isNotEmpty &&
+        Rect.fromLTWH(
+          _workspace.notePosition.dx,
+          _workspace.notePosition.dy,
+          312,
+          248,
+        ).contains(canvasPosition);
+    final overWelcome =
+        _workspace.documents.isEmpty &&
+        const Rect.fromLTWH(36, 38, 320, 260).contains(canvasPosition);
+    return overDocument || overNote || overWelcome;
+  }
+
+  void _onCanvasPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent ||
+        _isCanvasObjectAt(event.localPosition + _currentCanvasPosition)) {
+      return;
+    }
+
+    if (_horizontalCanvasController.hasClients && event.scrollDelta.dx != 0) {
+      final position = _horizontalCanvasController.position;
+      _horizontalCanvasController.jumpTo(
+        (_horizontalCanvasController.offset + event.scrollDelta.dx)
+            .clamp(position.minScrollExtent, position.maxScrollExtent)
+            .toDouble(),
+      );
+    }
+    if (_verticalCanvasController.hasClients && event.scrollDelta.dy != 0) {
+      final position = _verticalCanvasController.position;
+      _verticalCanvasController.jumpTo(
+        (_verticalCanvasController.offset + event.scrollDelta.dy)
+            .clamp(position.minScrollExtent, position.maxScrollExtent)
+            .toDouble(),
+      );
+    }
+  }
+
+  void _onCanvasPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _canvasPanPointer || _lastCanvasPointer == null)
+      return;
+    final delta = event.localPosition - _lastCanvasPointer!;
+    _lastCanvasPointer = event.localPosition;
+    if (_horizontalCanvasController.hasClients) {
+      final position = _horizontalCanvasController.position;
+      _horizontalCanvasController.jumpTo(
+        (_horizontalCanvasController.offset - delta.dx)
+            .clamp(position.minScrollExtent, position.maxScrollExtent)
+            .toDouble(),
+      );
+    }
+    if (_verticalCanvasController.hasClients) {
+      final position = _verticalCanvasController.position;
+      _verticalCanvasController.jumpTo(
+        (_verticalCanvasController.offset - delta.dy)
+            .clamp(position.minScrollExtent, position.maxScrollExtent)
+            .toDouble(),
+      );
+    }
+  }
+
+  void _onCanvasPointerUp(PointerEvent event) {
+    if (event.pointer != _canvasPanPointer) return;
+    _canvasPanPointer = null;
+    _lastCanvasPointer = null;
+    _saveCanvasPosition();
+  }
+
+  void _moveNote(Offset delta, double canvasWidth, double canvasHeight) {
+    setState(() {
+      _workspace.notePosition = Offset(
+        (_workspace.notePosition.dx + delta.dx)
+            .clamp(0, canvasWidth - 340)
+            .toDouble(),
+        (_workspace.notePosition.dy + delta.dy)
+            .clamp(0, canvasHeight - 280)
+            .toDouble(),
+      );
+    });
+    _scheduleSave();
   }
 
   void _showMessage(String message) {
@@ -197,13 +580,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         child: Column(
           children: [
             _Toolbar(
-              documentCount: _documents.length,
-              hasNotes: _notes.isNotEmpty,
+              workspaceName: _isRestoring
+                  ? 'Loading workspace…'
+                  : _workspace.name,
+              documentCount: _isRestoring ? 0 : _workspace.documents.length,
+              hasNotes: !_isRestoring && _workspace.notes.isNotEmpty,
               isPickingFiles: _isPickingFiles,
               onOpenPdfs: _pickPdfs,
               onEditNotes: _editNotes,
+              onManageWorkspaces: _manageWorkspaces,
+              onSaveWorkspace: () => _saveWorkspaces(showConfirmation: true),
             ),
-            Expanded(child: _buildCanvas()),
+            Expanded(
+              child: _isRestoring
+                  ? const Center(child: CircularProgressIndicator())
+                  : _buildCanvas(),
+            ),
           ],
         ),
       ),
@@ -213,63 +605,82 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Widget _buildCanvas() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final canvasWidth =
-            math.max(_canvasSize.width, constraints.maxWidth).toDouble();
-        final canvasHeight =
-            math.max(_canvasSize.height, constraints.maxHeight).toDouble();
+        _canvasViewportSize = Size(constraints.maxWidth, constraints.maxHeight);
+        final canvasWidth = math
+            .max(_canvasSize.width, constraints.maxWidth)
+            .toDouble();
+        final canvasHeight = math
+            .max(_canvasSize.height, constraints.maxHeight)
+            .toDouble();
 
-        return Scrollbar(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.vertical,
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          key: const Key('canvas-viewport'),
+          onPointerDown: _onCanvasPointerDown,
+          onPointerMove: _onCanvasPointerMove,
+          onPointerUp: _onCanvasPointerUp,
+          onPointerCancel: _onCanvasPointerUp,
+          onPointerSignal: _onCanvasPointerSignal,
+          child: Scrollbar(
+            controller: _verticalCanvasController,
+            thumbVisibility: true,
+            interactive: true,
             child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: canvasWidth,
-                height: canvasHeight,
-                child: CustomPaint(
-                  painter: const _CanvasGridPainter(),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      if (_documents.isEmpty)
-                        Positioned(
-                          left: 36,
-                          top: 38,
-                          child: _EmptyCanvas(onOpenPdfs: _pickPdfs),
-                        ),
-                      for (final document in _documents)
-                        Positioned(
-                          left: document.position.dx,
-                          top: document.position.dy,
-                          child: _PdfCard(
-                            key: ValueKey(document.path),
-                            document: document,
-                            onMove: (delta) => _moveDocument(document, delta),
-                            onClose: () => setState(() => _documents.remove(document)),
-                          ),
-                        ),
-                      if (_notes.isNotEmpty)
-                        Positioned(
-                          left: _notePosition.dx,
-                          top: _notePosition.dy,
-                          child: _StickyNote(
-                            notes: _notes,
-                            onMove: (delta) {
-                              setState(() {
-                                _notePosition = Offset(
-                                  (_notePosition.dx + delta.dx)
-                                      .clamp(0, canvasWidth - 340)
-                                      .toDouble(),
-                                  (_notePosition.dy + delta.dy)
-                                      .clamp(0, canvasHeight - 280)
-                                      .toDouble(),
-                                );
-                              });
-                            },
-                            onEdit: _editNotes,
-                          ),
-                        ),
-                    ],
+              controller: _verticalCanvasController,
+              physics: const NeverScrollableScrollPhysics(),
+              child: Scrollbar(
+                controller: _horizontalCanvasController,
+                thumbVisibility: true,
+                interactive: true,
+                notificationPredicate: (notification) =>
+                    notification.metrics.axis == Axis.horizontal,
+                child: SingleChildScrollView(
+                  controller: _horizontalCanvasController,
+                  scrollDirection: Axis.horizontal,
+                  physics: const NeverScrollableScrollPhysics(),
+                  child: SizedBox(
+                    width: canvasWidth,
+                    height: canvasHeight,
+                    child: CustomPaint(
+                      painter: const _CanvasGridPainter(),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          if (_workspace.documents.isEmpty)
+                            Positioned(
+                              left: 36,
+                              top: 38,
+                              child: _EmptyCanvas(onOpenPdfs: _pickPdfs),
+                            ),
+                          for (final document in _workspace.documents)
+                            Positioned(
+                              left: document.position.dx,
+                              top: document.position.dy,
+                              child: _PdfCard(
+                                key: ValueKey(document.id),
+                                document: document,
+                                onMove: (delta) =>
+                                    _moveDocument(document, delta),
+                                onDragStart: () =>
+                                    _bringDocumentToFront(document),
+                                onClose: () => _closeDocument(document),
+                                onDocumentChanged: _scheduleSave,
+                              ),
+                            ),
+                          if (_workspace.notes.isNotEmpty)
+                            Positioned(
+                              left: _workspace.notePosition.dx,
+                              top: _workspace.notePosition.dy,
+                              child: _StickyNote(
+                                notes: _workspace.notes,
+                                onMove: (delta) =>
+                                    _moveNote(delta, canvasWidth, canvasHeight),
+                                onEdit: _editNotes,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -279,24 +690,28 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       },
     );
   }
-
-  Offset _notePosition = const Offset(420, 34);
 }
 
 class _Toolbar extends StatelessWidget {
   const _Toolbar({
+    required this.workspaceName,
     required this.documentCount,
     required this.hasNotes,
     required this.isPickingFiles,
     required this.onOpenPdfs,
     required this.onEditNotes,
+    required this.onManageWorkspaces,
+    required this.onSaveWorkspace,
   });
 
+  final String workspaceName;
   final int documentCount;
   final bool hasNotes;
   final bool isPickingFiles;
   final VoidCallback onOpenPdfs;
   final VoidCallback onEditNotes;
+  final VoidCallback onManageWorkspaces;
+  final VoidCallback onSaveWorkspace;
 
   @override
   Widget build(BuildContext context) {
@@ -310,40 +725,56 @@ class _Toolbar extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final showLabels = constraints.maxWidth >= 420;
+          final showLabels = constraints.maxWidth >= 540;
+          final showWorkspaceName = constraints.maxWidth >= 700;
           return Row(
             children: [
               Container(
-                width: 40,
+                width: 48,
                 height: 40,
                 decoration: BoxDecoration(
                   color: _accent.withValues(alpha: 0.13),
                   borderRadius: BorderRadius.circular(13),
                 ),
-                child:
-                    const Icon(Icons.dashboard_customize_rounded, color: _accent),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.visibility_rounded, color: _accent, size: 20),
+                    SizedBox(width: 2),
+                    Text(
+                      'PDF',
+                      style: TextStyle(
+                        color: _accent,
+                        fontSize: 8,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(width: 11),
-              const Expanded(
+              const SizedBox(width: 8),
+              Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'PDF CANVAS',
+                      showWorkspaceName ? workspaceName : 'PDF CANVAS',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2,
+                        letterSpacing: showWorkspaceName ? 0 : 1.2,
                       ),
                     ),
-                    SizedBox(height: 3),
-                    Text(
-                      'Your documents, in one space',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: _muted, fontSize: 11),
-                    ),
+                    if (!showWorkspaceName)
+                      const Text(
+                        'Your documents, in one space',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: _muted, fontSize: 11),
+                      ),
                   ],
                 ),
               ),
@@ -351,6 +782,19 @@ class _Toolbar extends StatelessWidget {
                 _CountBadge(count: documentCount),
                 const SizedBox(width: 8),
               ],
+              if (showWorkspaceName)
+                TextButton.icon(
+                  onPressed: onManageWorkspaces,
+                  icon: const Icon(Icons.workspaces_outline_rounded, size: 17),
+                  label: const Text('Workspaces'),
+                )
+              else
+                IconButton(
+                  tooltip: 'Switch or create workspace',
+                  onPressed: onManageWorkspaces,
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.workspaces_outline_rounded),
+                ),
               IconButton(
                 tooltip: hasNotes ? 'Edit canvas note' : 'Add a canvas note',
                 onPressed: onEditNotes,
@@ -361,6 +805,13 @@ class _Toolbar extends StatelessWidget {
                       : Icons.note_add_outlined,
                   color: hasNotes ? _accent : Colors.white,
                 ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'Save workspace',
+                onPressed: onSaveWorkspace,
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.save_outlined),
               ),
               const SizedBox(width: 4),
               if (showLabels)
@@ -390,6 +841,109 @@ class _Toolbar extends StatelessWidget {
         },
       ),
     );
+  }
+}
+
+class _WorkspaceDialogResult {
+  const _WorkspaceDialogResult({this.workspaceId, this.newWorkspaceName});
+
+  final String? workspaceId;
+  final String? newWorkspaceName;
+}
+
+class _WorkspaceDialog extends StatefulWidget {
+  const _WorkspaceDialog({
+    required this.workspaces,
+    required this.activeWorkspaceId,
+  });
+
+  final List<_Workspace> workspaces;
+  final String? activeWorkspaceId;
+
+  @override
+  State<_WorkspaceDialog> createState() => _WorkspaceDialogState();
+}
+
+class _WorkspaceDialogState extends State<_WorkspaceDialog> {
+  final TextEditingController _nameController = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: _surface,
+      title: const Text('Workspaces'),
+      content: SizedBox(
+        width: math.min(420, MediaQuery.sizeOf(context).width - 72),
+        height: math.min(460, MediaQuery.sizeOf(context).height * 0.65),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final workspace in widget.workspaces)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        workspace.id == widget.activeWorkspaceId
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        color: workspace.id == widget.activeWorkspaceId
+                            ? _accent
+                            : _muted,
+                      ),
+                      title: Text(workspace.name),
+                      subtitle: Text(
+                        '${workspace.documents.length} PDFs${workspace.notes.isEmpty ? '' : ' · Notes saved'}',
+                      ),
+                      onTap: () => Navigator.pop(
+                        context,
+                        _WorkspaceDialogResult(workspaceId: workspace.id),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('new-workspace-name'),
+              controller: _nameController,
+              maxLength: 40,
+              decoration: const InputDecoration(
+                labelText: 'New workspace name',
+                hintText: 'e.g. Research project',
+                border: OutlineInputBorder(),
+                counterText: '',
+              ),
+              onSubmitted: (_) => _createWorkspace(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Done'),
+        ),
+        FilledButton.icon(
+          onPressed: _createWorkspace,
+          icon: const Icon(Icons.add_rounded, size: 18),
+          label: const Text('Create'),
+        ),
+      ],
+    );
+  }
+
+  void _createWorkspace() {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) return;
+    Navigator.pop(context, _WorkspaceDialogResult(newWorkspaceName: name));
   }
 }
 
@@ -455,23 +1009,77 @@ class _EmptyCanvas extends StatelessWidget {
   }
 }
 
-class _PdfCard extends StatelessWidget {
+class _PdfCard extends StatefulWidget {
   const _PdfCard({
     super.key,
     required this.document,
     required this.onMove,
+    required this.onDragStart,
     required this.onClose,
+    required this.onDocumentChanged,
   });
 
   final _PdfDocument document;
   final ValueChanged<Offset> onMove;
+  final VoidCallback onDragStart;
   final VoidCallback onClose;
+  final VoidCallback onDocumentChanged;
+
+  @override
+  State<_PdfCard> createState() => _PdfCardState();
+}
+
+class _PdfCardState extends State<_PdfCard> {
+  late final PdfViewerController _controller;
+  int? _dragPointer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = PdfViewerController()..addListener(_onViewerChanged);
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onViewerChanged);
+    super.dispose();
+  }
+
+  void _onViewerChanged() {
+    if (!_controller.isReady) return;
+    final pageNumber = _controller.pageNumber;
+    if (pageNumber != null && pageNumber != widget.document.pageNumber) {
+      widget.document.pageNumber = pageNumber;
+      widget.onDocumentChanged();
+    }
+
+    final zoom = _controller.currentZoom;
+    if (zoom.isFinite &&
+        (widget.document.zoom == null ||
+            (widget.document.zoom! - zoom).abs() > 0.02)) {
+      widget.document.zoom = zoom;
+      widget.onDocumentChanged();
+    }
+  }
+
+  void _onHeaderPointerDown(PointerDownEvent event) {
+    _dragPointer = event.pointer;
+    widget.onDragStart();
+  }
+
+  void _onHeaderPointerMove(PointerMoveEvent event) {
+    if (event.pointer == _dragPointer) widget.onMove(event.delta);
+  }
+
+  void _onHeaderPointerEnd(PointerEvent event) {
+    if (event.pointer == _dragPointer) _dragPointer = null;
+  }
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: 344,
-      height: 492,
+      height: 520,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: _surface,
@@ -487,49 +1095,78 @@ class _PdfCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          GestureDetector(
-            onPanUpdate: (details) => onMove(details.delta),
-            child: Container(
-              height: 56,
-              padding: const EdgeInsets.only(left: 14, right: 7),
-              color: _surfaceRaised,
-              child: Row(
-                children: [
-                  const Icon(Icons.drag_indicator_rounded, color: _muted, size: 19),
-                  const SizedBox(width: 5),
-                  const Icon(
-                    Icons.picture_as_pdf_rounded,
-                    color: Color(0xFFFF8077),
-                    size: 18,
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      document.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+          Container(
+            height: 56,
+            color: _surfaceRaised,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: _onHeaderPointerDown,
+                    onPointerMove: _onHeaderPointerMove,
+                    onPointerUp: _onHeaderPointerEnd,
+                    onPointerCancel: _onHeaderPointerEnd,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 14, right: 7),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.open_with_rounded,
+                            color: _muted,
+                            size: 19,
+                          ),
+                          const SizedBox(width: 8),
+                          const Icon(
+                            Icons.picture_as_pdf_rounded,
+                            color: Color(0xFFFF8077),
+                            size: 18,
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              widget.document.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Close PDF',
-                    onPressed: onClose,
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                  ),
-                ],
-              ),
+                ),
+                IconButton(
+                  tooltip: 'Close PDF',
+                  onPressed: widget.onClose,
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+              ],
             ),
           ),
           Expanded(
             child: PdfViewer.file(
-              document.path,
-              params: const PdfViewerParams(
+              widget.document.path,
+              controller: _controller,
+              initialPageNumber: widget.document.pageNumber,
+              params: PdfViewerParams(
                 backgroundColor: Colors.white,
                 margin: 10,
+                sizeDelegateProvider: PdfViewerSizeDelegateProviderLegacy(
+                  calculateInitialZoom: (_, __, fitZoom, ___) =>
+                      widget.document.zoom ?? fitZoom,
+                ),
+                onPageChanged: (pageNumber) {
+                  if (pageNumber != null &&
+                      pageNumber != widget.document.pageNumber) {
+                    widget.document.pageNumber = pageNumber;
+                    widget.onDocumentChanged();
+                  }
+                },
               ),
             ),
           ),
@@ -545,7 +1182,7 @@ class _PdfCard extends StatelessWidget {
                 Icon(Icons.pinch_rounded, color: _accent, size: 16),
                 SizedBox(width: 7),
                 Text(
-                  'Pinch to zoom · Drag header to move',
+                  'Scroll pages · Pinch to zoom · Drag title to move',
                   style: TextStyle(color: _muted, fontSize: 10),
                 ),
               ],
@@ -597,12 +1234,19 @@ class _StickyNote extends StatelessWidget {
               color: const Color(0xFF34473A),
               child: Row(
                 children: [
-                  const Icon(Icons.sticky_note_2_rounded, color: _accent, size: 18),
+                  const Icon(
+                    Icons.sticky_note_2_rounded,
+                    color: _accent,
+                    size: 18,
+                  ),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
                       'Canvas note',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                   IconButton(
