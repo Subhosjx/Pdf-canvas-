@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:ui' show Size;
 
+import 'package:flutter/foundation.dart' show Key;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_canvas/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
