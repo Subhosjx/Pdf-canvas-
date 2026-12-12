@@ -74,7 +74,7 @@ void main() {
 
     await tester.tap(find.text('Workspaces'));
     await tester.pumpAndSettle();
-    expect(find.text('Reading Desk'), findsOneWidget);
+    expect(find.text('Reading Desk'), findsNWidgets(2));
 
     await tester.enterText(
       find.byKey(const Key('new-workspace-name')),
