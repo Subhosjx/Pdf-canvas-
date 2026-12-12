@@ -6,7 +6,7 @@ header, pinch to zoom inside a PDF, and add notes that stay on the canvas.
 
 ## Build an installable APK
 
-Install Flutter 3.47 or newer and the Android SDK, then run these commands from
+Install Flutter 3.41 or newer and the Android SDK, then run these commands from
 this folder:
 
 ```sh
@@ -21,6 +21,10 @@ the default mode with:
 ```
 
 Either mode copies its APK to `apk/PdfCanvas.apk`.
+
+The GitHub Actions workflow also builds and tests the app on pull requests and
+updates to `main`. Download its `pdf-canvas-apk` artifact from the completed
+workflow run.
 
 To install a connected Android device with the Android platform tools:
 

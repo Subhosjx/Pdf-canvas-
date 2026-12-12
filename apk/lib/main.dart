@@ -85,16 +85,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (_isPickingFiles) return;
     setState(() => _isPickingFiles = true);
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final files = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['pdf'],
-        allowMultiple: true,
       );
-      if (result == null || !mounted) return;
+      if (files.isEmpty || !mounted) return;
 
       final existingPaths = _documents.map((document) => document.path).toSet();
       final newDocuments = <_PdfDocument>[];
-      for (final file in result.files) {
+      for (final file in files) {
         final path = file.path;
         if (path == null) {
           throw StateError('Could not access "${file.name}". Please select it again.');

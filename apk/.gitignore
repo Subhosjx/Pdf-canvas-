@@ -6,3 +6,6 @@ build/
 android/.gradle/
 android/local.properties
 android/key.properties
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+android/app/src/main/kotlin/io/flutter/plugins/GeneratedPluginRegistrant.kt
+PdfCanvas.apk
