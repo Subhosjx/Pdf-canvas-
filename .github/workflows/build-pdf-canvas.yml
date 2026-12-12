@@ -6,8 +6,6 @@ on:
       - "apk/**"
       - ".github/workflows/build-pdf-canvas.yml"
   push:
-    branches:
-      - main
     paths:
       - "apk/**"
       - ".github/workflows/build-pdf-canvas.yml"
