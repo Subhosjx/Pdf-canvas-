@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show PointerScrollEvent, PointerSignalEvent;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -568,8 +568,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   void _onCanvasPointerMove(PointerMoveEvent event) {
-    if (event.pointer != _canvasPanPointer || _lastCanvasPointer == null)
+    if (event.pointer != _canvasPanPointer || _lastCanvasPointer == null) {
       return;
+    }
     final delta = event.localPosition - _lastCanvasPointer!;
     _lastCanvasPointer = event.localPosition;
     if (_horizontalCanvasController.hasClients) {
