@@ -6,7 +6,7 @@ header, pinch to zoom inside a PDF, and add notes that stay on the canvas.
 
 ## Build an installable APK
 
-Install Flutter 3.41 or newer and the Android SDK, then run these commands from
+Install Flutter 3.47 or newer and the Android SDK, then run these commands from
 this folder:
 
 ```sh

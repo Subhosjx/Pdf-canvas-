@@ -13,7 +13,7 @@ case "$BUILD_MODE" in
 esac
 
 if ! command -v flutter >/dev/null 2>&1; then
-  echo "Flutter 3.41+ is required. Install Flutter and the Android SDK, then retry." >&2
+  echo "Flutter 3.47+ is required. Install Flutter and the Android SDK, then retry." >&2
   exit 1
 fi
 
