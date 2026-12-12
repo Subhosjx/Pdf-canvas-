@@ -26,6 +26,9 @@ The GitHub Actions workflow also builds and tests the app on pull requests and
 updates to `main`. Download its `pdf-canvas-apk` artifact from the completed
 workflow run.
 
+The test APK is signed with Android's debug key for device installation. Use a
+private release key before distributing the app beyond testing.
+
 To install a connected Android device with the Android platform tools:
 
 ```sh
