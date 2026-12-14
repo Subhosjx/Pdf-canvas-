@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -52,6 +53,7 @@ class _PdfDocument {
     required this.name,
     required this.path,
     required this.position,
+    this.size = const Size(344, 520),
     this.pageNumber = 1,
     this.zoom,
   });
@@ -60,6 +62,7 @@ class _PdfDocument {
   final String name;
   final String path;
   Offset position;
+  Size size;
   int pageNumber;
   double? zoom;
 
@@ -68,6 +71,7 @@ class _PdfDocument {
     'name': name,
     'path': path,
     'position': [position.dx, position.dy],
+    'size': [size.width, size.height],
     'pageNumber': pageNumber,
     'zoom': zoom,
   };
@@ -77,6 +81,7 @@ class _PdfDocument {
     name: json['name']! as String,
     path: json['path']! as String,
     position: _offsetFromJson(json['position'], const Offset(28, 30)),
+    size: _sizeFromJson(json['size'], const Size(344, 520)),
     pageNumber: (json['pageNumber'] as num?)?.toInt() ?? 1,
     zoom: (json['zoom'] as num?)?.toDouble(),
   );
@@ -130,6 +135,16 @@ Offset _offsetFromJson(Object? value, Offset fallback) {
   return fallback;
 }
 
+Size _sizeFromJson(Object? value, Size fallback) {
+  if (value is List<Object?> &&
+      value.length == 2 &&
+      value[0] is num &&
+      value[1] is num) {
+    return Size((value[0]! as num).toDouble(), (value[1]! as num).toDouble());
+  }
+  return fallback;
+}
+
 class WorkspaceScreen extends StatefulWidget {
   const WorkspaceScreen({super.key});
 
@@ -142,7 +157,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   static const _canvasSize = Size(1600, 1300);
   static const _workspacesKey = 'saved_workspaces';
   static const _activeWorkspaceKey = 'active_workspace';
-  static const _cardSize = Size(344, 520);
+  static const _minimumWindowSize = Size(280, 360);
+  static const _maximumWindowSize = Size(760, 960);
 
   final List<_Workspace> _workspaces = [];
   final ScrollController _horizontalCanvasController = ScrollController();
@@ -441,10 +457,36 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     setState(() {
       document.position = Offset(
         (document.position.dx + delta.dx)
-            .clamp(0, _canvasSize.width - _cardSize.width)
+            .clamp(0, _canvasSize.width - document.size.width)
             .toDouble(),
         (document.position.dy + delta.dy)
-            .clamp(0, _canvasSize.height - _cardSize.height)
+            .clamp(0, _canvasSize.height - document.size.height)
+            .toDouble(),
+      );
+    });
+    _scheduleSave();
+  }
+
+  void _resizeDocument(_PdfDocument document, Offset delta) {
+    setState(() {
+      document.size = Size(
+        (document.size.width + delta.dx)
+            .clamp(
+              _minimumWindowSize.width,
+              math.min(
+                _maximumWindowSize.width,
+                _canvasSize.width - document.position.dx,
+              ),
+            )
+            .toDouble(),
+        (document.size.height + delta.dy)
+            .clamp(
+              _minimumWindowSize.height,
+              math.min(
+                _maximumWindowSize.height,
+                _canvasSize.height - document.position.dy,
+              ),
+            )
             .toDouble(),
       );
     });
@@ -471,7 +513,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         event.localPosition.dy >= _canvasViewportSize.height - 16) {
       return;
     }
-    if (_isCanvasObjectAt(event.localPosition + _currentCanvasPosition)) return;
+    if (_isCanvasObjectAt(event.localPosition + _currentCanvasPosition)) {
+      return;
+    }
     _canvasPanPointer = event.pointer;
     _lastCanvasPointer = event.localPosition;
   }
@@ -481,8 +525,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       (document) => Rect.fromLTWH(
         document.position.dx,
         document.position.dy,
-        _cardSize.width,
-        _cardSize.height,
+        document.size.width,
+        document.size.height,
       ).contains(canvasPosition),
     );
     final overNote =
@@ -524,8 +568,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   void _onCanvasPointerMove(PointerMoveEvent event) {
-    if (event.pointer != _canvasPanPointer || _lastCanvasPointer == null)
+    if (event.pointer != _canvasPanPointer || _lastCanvasPointer == null) {
       return;
+    }
     final delta = event.localPosition - _lastCanvasPointer!;
     _lastCanvasPointer = event.localPosition;
     if (_horizontalCanvasController.hasClients) {
@@ -663,6 +708,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                                     _moveDocument(document, delta),
                                 onDragStart: () =>
                                     _bringDocumentToFront(document),
+                                onResize: (delta) =>
+                                    _resizeDocument(document, delta),
                                 onClose: () => _closeDocument(document),
                                 onDocumentChanged: _scheduleSave,
                               ),
@@ -785,7 +832,7 @@ class _Toolbar extends StatelessWidget {
               if (showWorkspaceName)
                 TextButton.icon(
                   onPressed: onManageWorkspaces,
-                  icon: const Icon(Icons.workspaces_outline_rounded, size: 17),
+                  icon: const Icon(Icons.dashboard_customize_rounded, size: 17),
                   label: const Text('Workspaces'),
                 )
               else
@@ -793,7 +840,7 @@ class _Toolbar extends StatelessWidget {
                   tooltip: 'Switch or create workspace',
                   onPressed: onManageWorkspaces,
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.workspaces_outline_rounded),
+                  icon: const Icon(Icons.dashboard_customize_rounded),
                 ),
               IconButton(
                 tooltip: hasNotes ? 'Edit canvas note' : 'Add a canvas note',
@@ -1015,6 +1062,7 @@ class _PdfCard extends StatefulWidget {
     required this.document,
     required this.onMove,
     required this.onDragStart,
+    required this.onResize,
     required this.onClose,
     required this.onDocumentChanged,
   });
@@ -1022,6 +1070,7 @@ class _PdfCard extends StatefulWidget {
   final _PdfDocument document;
   final ValueChanged<Offset> onMove;
   final VoidCallback onDragStart;
+  final ValueChanged<Offset> onResize;
   final VoidCallback onClose;
   final VoidCallback onDocumentChanged;
 
@@ -1078,8 +1127,8 @@ class _PdfCardState extends State<_PdfCard> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 344,
-      height: 520,
+      width: widget.document.size.width,
+      height: widget.document.size.height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: _surface,
@@ -1157,7 +1206,7 @@ class _PdfCardState extends State<_PdfCard> {
                 backgroundColor: Colors.white,
                 margin: 10,
                 sizeDelegateProvider: PdfViewerSizeDelegateProviderLegacy(
-                  calculateInitialZoom: (_, __, fitZoom, ___) =>
+                  calculateInitialZoom: (_, _, fitZoom, _) =>
                       widget.document.zoom ?? fitZoom,
                 ),
                 onPageChanged: (pageNumber) {
@@ -1177,13 +1226,35 @@ class _PdfCardState extends State<_PdfCard> {
               color: _surfaceRaised,
               border: Border(top: BorderSide(color: Color(0xFF303C4B))),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.pinch_rounded, color: _accent, size: 16),
-                SizedBox(width: 7),
-                Text(
-                  'Scroll pages · Pinch to zoom · Drag title to move',
-                  style: TextStyle(color: _muted, fontSize: 10),
+                const Icon(Icons.pinch_rounded, color: _accent, size: 16),
+                const SizedBox(width: 7),
+                const Expanded(
+                  child: Text(
+                    'Scroll pages · Pinch to zoom · Drag title to move',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: _muted, fontSize: 10),
+                  ),
+                ),
+                Tooltip(
+                  message: 'Drag to resize this PDF window',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onPanUpdate: (details) => widget.onResize(details.delta),
+                    child: const SizedBox(
+                      width: 32,
+                      height: 36,
+                      child: Center(
+                        child: Icon(
+                          Icons.open_in_full_rounded,
+                          color: _accent,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),

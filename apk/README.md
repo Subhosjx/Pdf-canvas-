@@ -37,8 +37,9 @@ adb install -r PdfCanvas.apk
 ## Use
 
 - Tap **Open PDFs** to select one or several PDF files.
-- Drag a PDF by its title bar to arrange the canvas; scroll pages and pinch to
-  zoom independently inside each viewer. Drag blank canvas space to pan it.
+- Drag a PDF by its title bar to arrange the canvas; drag the bottom-right
+  handle to resize its floating window. Scroll pages and pinch to zoom
+  independently inside each viewer. Drag blank canvas space to pan it.
 - Tap the note button in the top bar to edit a canvas note. Saved notes appear as
   a draggable sticky note.
 - Use **Workspaces** to switch between saved workspaces or create a new one.

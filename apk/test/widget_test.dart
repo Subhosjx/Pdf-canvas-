@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:ui' show Size;
 
+import 'package:flutter/foundation.dart' show Key;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_canvas/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -72,7 +74,7 @@ void main() {
 
     await tester.tap(find.text('Workspaces'));
     await tester.pumpAndSettle();
-    expect(find.text('Reading Desk'), findsOneWidget);
+    expect(find.text('Reading Desk'), findsNWidgets(2));
 
     await tester.enterText(
       find.byKey(const Key('new-workspace-name')),
