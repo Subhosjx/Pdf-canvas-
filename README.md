@@ -15,6 +15,8 @@ PDF Canvas is a Flutter app for arranging and reading multiple PDF documents on 
 
 Made by @sjx · Dec 2026.
 
+### Support Added for Windows(10,11) , Linux(Debian) 18-12-26
+
 ## Tech stack
 
 - **Flutter** with **Dart** (SDK `>=3.13.0 <4.0.0`, Flutter `>=3.47.0`)
