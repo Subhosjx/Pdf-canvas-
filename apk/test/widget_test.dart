@@ -88,7 +88,7 @@ void main() {
       find.byKey(const Key('canvas-viewport')),
     );
     final canvasGesture = await tester.startGesture(
-      canvasOrigin + const Offset(760, 700),
+      canvasOrigin + const Offset(500, 700),
     );
     await canvasGesture.moveBy(const Offset(-100, -100));
     await canvasGesture.up();
