@@ -1,12 +1,15 @@
 # PDF Canvas
 
-A Flutter Android app for arranging and reading multiple PDFs in a scrollable,
+A Flutter app for arranging and reading multiple PDFs in a scrollable,
 dot-grid workspace. Import multiple files at once, drag each document by its
 header, scroll and zoom PDFs independently, and add notes that stay on the
 canvas. Named workspaces automatically save their PDFs, positions, page/zoom
-state, notes, and canvas position for reopening later.
+state, notes, and canvas position for reopening later. A right-bottom minimap
+shows the whole workspace; click or drag its viewport to navigate.
 
-## Build an installable APK
+Made by @sjx · Dec 2026.
+
+## Android
 
 Install Flutter 3.47 or newer and the Android SDK, then run these commands from
 this folder:
@@ -15,18 +18,30 @@ this folder:
 ./build-apk.sh
 ```
 
-The installable APK will be `apk/PdfCanvas.apk`. For a debug build, replace
-the default mode with:
+`apk/PdfCanvas.apk` is the smaller ARM64 build. ABI-specific APKs for ARM,
+32-bit ARM, and x64 devices are in `apk/build/app/outputs/flutter-apk/`.
+Install the APK matching your device architecture. For a debug build, use:
 
 ```sh
 ./build-apk.sh debug
 ```
 
-Either mode copies its APK to `apk/PdfCanvas.apk`.
+The generated ARM64 APK is copied to `apk/PdfCanvas.apk`.
 
-The GitHub Actions workflow also builds and tests the app on pull requests and
-updates to `main`. Download its `pdf-canvas-apk` artifact from the completed
-workflow run.
+## Windows and Linux
+
+The GitHub Actions workflow builds Windows x64 and Linux x64 desktop packages.
+Download `pdf-canvas-windows` for the complete runnable Windows app bundle
+(including the `.exe` and required runtime files), or `pdf-canvas-linux` for
+the installable `.deb` package. The `.exe` alone is not standalone; keep the
+contents of its bundle together.
+
+To build locally, enable the Flutter Windows or Linux desktop toolchain and
+run `flutter build windows --release` or `flutter build linux --release` from
+this folder.
+
+The workflow also analyzes and tests the app and builds Android APKs. Download
+its `pdf-canvas-apk` artifact from the completed workflow run.
 
 To install a connected Android device with the Android platform tools:
 

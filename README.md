@@ -8,9 +8,12 @@ PDF Canvas is a Flutter app for arranging and reading multiple PDF documents on 
 - Arrange PDFs as floating windows on a dotted canvas; drag a window by its title bar, resize it from the corner, bring it to the front, or close it.
 - Read each PDF independently, scroll through its pages, and pinch to zoom.
 - Add, edit, and move a sticky note on the canvas.
+- Use the bottom-right minimap to see the full workspace and click or drag to navigate.
 - Create and switch between named workspaces.
 - Automatically save workspace contents and restore them later, including imported PDFs, window positions and sizes, page and zoom state, notes, and canvas position. Use **Save** to save immediately.
 - Store PDFs and workspace data locally on the device; no account or cloud sync is configured.
+
+Made by @sjx · Dec 2026.
 
 ## Tech stack
 
@@ -30,7 +33,7 @@ Install Flutter 3.47 or newer and the Android SDK, then run from the repository 
 ./apk/build-apk.sh
 ```
 
-The script installs Dart dependencies, builds a release APK, and copies it to `apk/PdfCanvas.apk`. To build a debug APK instead:
+The script installs Dart dependencies, builds ABI-specific APKs, and copies the smaller ARM64 APK to `apk/PdfCanvas.apk`. Other architectures are in `apk/build/app/outputs/flutter-apk/`. To build a debug APK instead:
 
 ```sh
 ./apk/build-apk.sh debug
@@ -41,6 +44,16 @@ Install the generated APK on a connected Android device with Android platform to
 ```sh
 adb install -r apk/PdfCanvas.apk
 ```
+
+## Desktop builds
+
+The GitHub Actions workflow also builds Windows x64 and Linux x64 packages.
+Download `pdf-canvas-windows` for the complete Windows app bundle (the `.exe`
+requires its neighboring runtime files), or `pdf-canvas-linux` for the `.deb`
+installer. Both artifacts are available from the workflow run.
+
+For local builds, install the Flutter desktop toolchain and run
+`flutter build windows --release` or `flutter build linux --release` from `apk/`.
 
 ## Use the app
 
@@ -60,11 +73,15 @@ flutter analyze
 flutter test
 ```
 
-The GitHub Actions workflow runs analysis and tests and builds a release APK on relevant pushes and pull requests, or when manually triggered. Download the `pdf-canvas-apk` artifact from a completed workflow run (retained for 30 days).
+The GitHub Actions workflow runs analysis and tests and builds Android, Windows,
+and Linux release artifacts on relevant pushes and pull requests, or when
+manually triggered. Download `pdf-canvas-apk`, `pdf-canvas-windows`, or
+`pdf-canvas-linux` from a completed workflow run (retained for 30 days).
 
 ## Project layout
 
 - `apk/lib/main.dart` — Flutter app and PDF canvas implementation
 - `apk/test/` — widget tests
 - `apk/android/` — Android project configuration
-- `.github/workflows/build-pdf-canvas.yml` — CI checks and APK build
+- `apk/windows/` and `apk/linux/` — desktop runner configuration
+- `.github/workflows/build-pdf-canvas.yml` — CI checks and platform builds

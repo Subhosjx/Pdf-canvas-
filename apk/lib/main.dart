@@ -169,6 +169,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   int? _canvasPanPointer;
   Offset? _lastCanvasPointer;
   Size _canvasViewportSize = Size.zero;
+  Size _canvasExtent = _canvasSize;
   bool _isRestoring = true;
   bool _isPickingFiles = false;
 
@@ -510,7 +511,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
 
   void _onCanvasPointerDown(PointerDownEvent event) {
     if (event.localPosition.dx >= _canvasViewportSize.width - 16 ||
-        event.localPosition.dy >= _canvasViewportSize.height - 16) {
+        event.localPosition.dy >= _canvasViewportSize.height - 16 ||
+        _isMinimapAt(event.localPosition)) {
       return;
     }
     if (_isCanvasObjectAt(event.localPosition + _currentCanvasPosition)) {
@@ -518,6 +520,48 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     }
     _canvasPanPointer = event.pointer;
     _lastCanvasPointer = event.localPosition;
+  }
+
+  Size get _minimapSize {
+    final width = math.min(
+      220.0,
+      math.max(120.0, _canvasViewportSize.width * 0.36),
+    );
+    return Size(
+      width,
+      width / (_canvasExtent.width / _canvasExtent.height) + 44,
+    );
+  }
+
+  bool _isMinimapAt(Offset position) {
+    final size = _minimapSize;
+    return Rect.fromLTWH(
+      _canvasViewportSize.width - size.width - 16,
+      _canvasViewportSize.height - size.height - 16,
+      size.width,
+      size.height,
+    ).contains(position);
+  }
+
+  void _navigateFromMinimap(Offset normalizedPosition) {
+    if (!_horizontalCanvasController.hasClients ||
+        !_verticalCanvasController.hasClients) {
+      return;
+    }
+    final horizontal = _horizontalCanvasController.position;
+    final vertical = _verticalCanvasController.position;
+    _horizontalCanvasController.jumpTo(
+      (normalizedPosition.dx * _canvasExtent.width -
+              _canvasViewportSize.width / 2)
+          .clamp(horizontal.minScrollExtent, horizontal.maxScrollExtent)
+          .toDouble(),
+    );
+    _verticalCanvasController.jumpTo(
+      (normalizedPosition.dy * _canvasExtent.height -
+              _canvasViewportSize.height / 2)
+          .clamp(vertical.minScrollExtent, vertical.maxScrollExtent)
+          .toDouble(),
+    );
   }
 
   bool _isCanvasObjectAt(Offset canvasPosition) {
@@ -545,6 +589,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
 
   void _onCanvasPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent ||
+        _isMinimapAt(event.localPosition) ||
         _isCanvasObjectAt(event.localPosition + _currentCanvasPosition)) {
       return;
     }
@@ -657,6 +702,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         final canvasHeight = math
             .max(_canvasSize.height, constraints.maxHeight)
             .toDouble();
+        _canvasExtent = Size(canvasWidth, canvasHeight);
 
         return Listener(
           behavior: HitTestBehavior.translucent,
@@ -666,77 +712,358 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
           onPointerUp: _onCanvasPointerUp,
           onPointerCancel: _onCanvasPointerUp,
           onPointerSignal: _onCanvasPointerSignal,
-          child: Scrollbar(
-            controller: _verticalCanvasController,
-            thumbVisibility: true,
-            interactive: true,
-            child: SingleChildScrollView(
-              controller: _verticalCanvasController,
-              physics: const NeverScrollableScrollPhysics(),
-              child: Scrollbar(
-                controller: _horizontalCanvasController,
+          child: Stack(
+            children: [
+              Scrollbar(
+                controller: _verticalCanvasController,
                 thumbVisibility: true,
                 interactive: true,
-                notificationPredicate: (notification) =>
-                    notification.metrics.axis == Axis.horizontal,
                 child: SingleChildScrollView(
-                  controller: _horizontalCanvasController,
-                  scrollDirection: Axis.horizontal,
+                  controller: _verticalCanvasController,
                   physics: const NeverScrollableScrollPhysics(),
-                  child: SizedBox(
-                    width: canvasWidth,
-                    height: canvasHeight,
-                    child: CustomPaint(
-                      painter: const _CanvasGridPainter(),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          if (_workspace.documents.isEmpty)
-                            Positioned(
-                              left: 36,
-                              top: 38,
-                              child: _EmptyCanvas(onOpenPdfs: _pickPdfs),
-                            ),
-                          for (final document in _workspace.documents)
-                            Positioned(
-                              left: document.position.dx,
-                              top: document.position.dy,
-                              child: _PdfCard(
-                                key: ValueKey(document.id),
-                                document: document,
-                                onMove: (delta) =>
-                                    _moveDocument(document, delta),
-                                onDragStart: () =>
-                                    _bringDocumentToFront(document),
-                                onResize: (delta) =>
-                                    _resizeDocument(document, delta),
-                                onClose: () => _closeDocument(document),
-                                onDocumentChanged: _scheduleSave,
-                              ),
-                            ),
-                          if (_workspace.notes.isNotEmpty)
-                            Positioned(
-                              left: _workspace.notePosition.dx,
-                              top: _workspace.notePosition.dy,
-                              child: _StickyNote(
-                                notes: _workspace.notes,
-                                onMove: (delta) =>
-                                    _moveNote(delta, canvasWidth, canvasHeight),
-                                onEdit: _editNotes,
-                              ),
-                            ),
-                        ],
+                  child: Scrollbar(
+                    controller: _horizontalCanvasController,
+                    thumbVisibility: true,
+                    interactive: true,
+                    notificationPredicate: (notification) =>
+                        notification.metrics.axis == Axis.horizontal,
+                    child: SingleChildScrollView(
+                      controller: _horizontalCanvasController,
+                      scrollDirection: Axis.horizontal,
+                      physics: const NeverScrollableScrollPhysics(),
+                      child: SizedBox(
+                        width: canvasWidth,
+                        height: canvasHeight,
+                        child: CustomPaint(
+                          painter: const _CanvasGridPainter(),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              if (_workspace.documents.isEmpty)
+                                Positioned(
+                                  left: 36,
+                                  top: 38,
+                                  child: _EmptyCanvas(onOpenPdfs: _pickPdfs),
+                                ),
+                              for (final document in _workspace.documents)
+                                Positioned(
+                                  left: document.position.dx,
+                                  top: document.position.dy,
+                                  child: _PdfCard(
+                                    key: ValueKey(document.id),
+                                    document: document,
+                                    onMove: (delta) =>
+                                        _moveDocument(document, delta),
+                                    onDragStart: () =>
+                                        _bringDocumentToFront(document),
+                                    onResize: (delta) =>
+                                        _resizeDocument(document, delta),
+                                    onClose: () => _closeDocument(document),
+                                    onDocumentChanged: _scheduleSave,
+                                  ),
+                                ),
+                              if (_workspace.notes.isNotEmpty)
+                                Positioned(
+                                  left: _workspace.notePosition.dx,
+                                  top: _workspace.notePosition.dy,
+                                  child: _StickyNote(
+                                    notes: _workspace.notes,
+                                    onMove: (delta) => _moveNote(
+                                      delta,
+                                      canvasWidth,
+                                      canvasHeight,
+                                    ),
+                                    onEdit: _editNotes,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
+              Positioned(
+                right: 16,
+                bottom: 16,
+                child: _CanvasMinimap(
+                  key: const Key('canvas-minimap'),
+                  size: _minimapSize,
+                  canvasSize: Size(canvasWidth, canvasHeight),
+                  viewportSize: _canvasViewportSize,
+                  horizontalController: _horizontalCanvasController,
+                  verticalController: _verticalCanvasController,
+                  documents: _workspace.documents,
+                  hasNote: _workspace.notes.isNotEmpty,
+                  notePosition: _workspace.notePosition,
+                  onNavigate: _navigateFromMinimap,
+                ),
+              ),
+              Positioned(
+                left: 16,
+                bottom: 13,
+                child: Tooltip(
+                  message: 'Made by @sjx · Dec 2026',
+                  child: Text(
+                    '© @sjx · Dec 2026',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.28),
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         );
       },
     );
   }
+}
+
+class _CanvasMinimap extends StatelessWidget {
+  const _CanvasMinimap({
+    super.key,
+    required this.size,
+    required this.canvasSize,
+    required this.viewportSize,
+    required this.horizontalController,
+    required this.verticalController,
+    required this.documents,
+    required this.hasNote,
+    required this.notePosition,
+    required this.onNavigate,
+  });
+
+  final Size size;
+  final Size canvasSize;
+  final Size viewportSize;
+  final ScrollController horizontalController;
+  final ScrollController verticalController;
+  final List<_PdfDocument> documents;
+  final bool hasNote;
+  final Offset notePosition;
+  final ValueChanged<Offset> onNavigate;
+
+  void _navigate(Offset localPosition, Size mapSize) {
+    onNavigate(
+      Offset(
+        (localPosition.dx / mapSize.width).clamp(0, 1).toDouble(),
+        (localPosition.dy / mapSize.height).clamp(0, 1).toDouble(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size.width,
+      height: size.height,
+      padding: const EdgeInsets.all(9),
+      decoration: BoxDecoration(
+        color: _surface.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF435365)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x55000000),
+            blurRadius: 18,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.map_outlined, color: _accent, size: 14),
+              SizedBox(width: 6),
+              Text(
+                'CANVAS MAP',
+                style: TextStyle(
+                  color: _muted,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return Center(
+                  child: AspectRatio(
+                    aspectRatio: canvasSize.width / canvasSize.height,
+                    child: LayoutBuilder(
+                      builder: (context, mapConstraints) {
+                        final mapSize = Size(
+                          mapConstraints.maxWidth,
+                          mapConstraints.maxHeight,
+                        );
+                        return MouseRegion(
+                          cursor: SystemMouseCursors.move,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: (details) =>
+                                _navigate(details.localPosition, mapSize),
+                            onPanStart: (details) =>
+                                _navigate(details.localPosition, mapSize),
+                            onPanUpdate: (details) =>
+                                _navigate(details.localPosition, mapSize),
+                            child: AnimatedBuilder(
+                              animation: Listenable.merge([
+                                horizontalController,
+                                verticalController,
+                              ]),
+                              builder: (context, _) => CustomPaint(
+                                size: mapSize,
+                                painter: _CanvasMinimapPainter(
+                                  canvasSize: canvasSize,
+                                  viewportSize: viewportSize,
+                                  canvasPosition: Offset(
+                                    horizontalController.hasClients
+                                        ? horizontalController.offset
+                                        : 0,
+                                    verticalController.hasClients
+                                        ? verticalController.offset
+                                        : 0,
+                                  ),
+                                  documents: documents,
+                                  hasNote: hasNote,
+                                  notePosition: notePosition,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CanvasMinimapPainter extends CustomPainter {
+  const _CanvasMinimapPainter({
+    required this.canvasSize,
+    required this.viewportSize,
+    required this.canvasPosition,
+    required this.documents,
+    required this.hasNote,
+    required this.notePosition,
+  });
+
+  final Size canvasSize;
+  final Size viewportSize;
+  final Offset canvasPosition;
+  final List<_PdfDocument> documents;
+  final bool hasNote;
+  final Offset notePosition;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final mapRect = Offset.zero & size;
+    final scale = math.min(
+      mapRect.width / canvasSize.width,
+      mapRect.height / canvasSize.height,
+    );
+    final scaledSize = Size(
+      canvasSize.width * scale,
+      canvasSize.height * scale,
+    );
+    final origin = Offset(
+      (size.width - scaledSize.width) / 2,
+      (size.height - scaledSize.height) / 2,
+    );
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(mapRect, const Radius.circular(6)),
+      Paint()..color = const Color(0xFF111820),
+    );
+    canvas.save();
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(mapRect, const Radius.circular(6)),
+    );
+    canvas.translate(origin.dx, origin.dy);
+    canvas.scale(scale);
+
+    final dotPaint = Paint()
+      ..color = const Color(0xFF526273).withValues(alpha: 0.35);
+    for (double x = 20; x < canvasSize.width; x += 80) {
+      for (double y = 20; y < canvasSize.height; y += 80) {
+        canvas.drawCircle(Offset(x, y), 5, dotPaint);
+      }
+    }
+
+    for (final document in documents) {
+      final rect = Rect.fromLTWH(
+        document.position.dx,
+        document.position.dy,
+        document.size.width,
+        document.size.height,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(16)),
+        Paint()..color = const Color(0xFF72859A),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(16)),
+        Paint()
+          ..color = _accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5,
+      );
+    }
+
+    if (hasNote) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(notePosition.dx, notePosition.dy, 312, 248),
+          const Radius.circular(12),
+        ),
+        Paint()..color = const Color(0xFFFFCF70),
+      );
+    }
+
+    final visibleRect = Rect.fromLTWH(
+      canvasPosition.dx,
+      canvasPosition.dy,
+      math.min(viewportSize.width, canvasSize.width),
+      math.min(viewportSize.height, canvasSize.height),
+    );
+    canvas.drawRect(
+      visibleRect,
+      Paint()..color = _accent.withValues(alpha: 0.12),
+    );
+    canvas.drawRect(
+      visibleRect,
+      Paint()
+        ..color = _accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 7,
+    );
+    canvas.restore();
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(mapRect, const Radius.circular(6)),
+      Paint()
+        ..color = const Color(0xFF526273)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CanvasMinimapPainter oldDelegate) => true;
 }
 
 class _Toolbar extends StatelessWidget {

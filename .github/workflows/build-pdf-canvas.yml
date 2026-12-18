@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,13 +38,94 @@ jobs:
       - name: Build release APK
         working-directory: apk
         run: |
-          flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk PdfCanvas.apk
+          flutter build apk --release --split-per-abi
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk PdfCanvas.apk
       - uses: actions/upload-artifact@v4
         with:
           name: pdf-canvas-apk
           path: |
             apk/PdfCanvas.apk
+            apk/build/app/outputs/flutter-apk/*.apk
             apk/pubspec.lock
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        working-directory: apk
+        run: flutter pub get
+      - name: Build Windows desktop app
+        working-directory: apk
+        run: flutter build windows --release
+      - name: Package Windows app bundle
+        working-directory: apk
+        shell: pwsh
+        run: |
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/windows/PdfCanvas-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-canvas-windows
+          path: apk/build/windows/PdfCanvas-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev dpkg-dev
+      - name: Install Flutter dependencies
+        working-directory: apk
+        run: flutter pub get
+      - name: Build Linux desktop app
+        working-directory: apk
+        run: flutter build linux --release
+      - name: Package Linux app as Debian package
+        working-directory: apk
+        run: |
+          version="$(sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)"
+          package_dir="build/linux/package"
+          mkdir -p "$package_dir/DEBIAN" "$package_dir/opt/pdf-canvas" "$package_dir/usr/bin" "$package_dir/usr/share/applications"
+          cp -R build/linux/x64/release/bundle/. "$package_dir/opt/pdf-canvas/"
+          printf '%s\n' \
+            'Package: pdf-canvas' \
+            "Version: $version" \
+            'Section: graphics' \
+            'Priority: optional' \
+            'Architecture: amd64' \
+            'Depends: libgtk-3-0, libblkid1, liblzma5' \
+            'Maintainer: sjx' \
+            'Description: Floating multi-document PDF workspace' \
+            > "$package_dir/DEBIAN/control"
+          printf '%s\n' '#!/bin/sh' 'exec /opt/pdf-canvas/pdf_canvas "$@"' > "$package_dir/usr/bin/pdf-canvas"
+          chmod 755 "$package_dir/usr/bin/pdf-canvas"
+          printf '%s\n' \
+            '[Desktop Entry]' \
+            'Name=PDF Canvas' \
+            'Comment=Floating multi-document PDF workspace' \
+            'Exec=pdf-canvas' \
+            'Terminal=false' \
+            'Type=Application' \
+            'Categories=Office;Viewer;' \
+            > "$package_dir/usr/share/applications/pdf-canvas.desktop"
+          dpkg-deb --build --root-owner-group "$package_dir" "build/linux/PdfCanvas_${version}_amd64.deb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-canvas-linux
+          path: apk/build/linux/PdfCanvas_*_amd64.deb
           if-no-files-found: error
           retention-days: 30

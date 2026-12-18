@@ -19,6 +19,35 @@ void main() {
     expect(find.text('PDF CANVAS'), findsOneWidget);
     expect(find.text('Make room for ideas.'), findsOneWidget);
     expect(find.text('Choose PDF files'), findsOneWidget);
+    expect(find.byKey(const Key('canvas-minimap')), findsOneWidget);
+    expect(find.text('© @sjx · Dec 2026'), findsOneWidget);
+  });
+
+  testWidgets('minimap navigates to the selected canvas area', (tester) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const PdfCanvasApp());
+    await tester.pumpAndSettle();
+
+    final minimap = find.byKey(const Key('canvas-minimap'));
+    final minimapTopLeft = tester.getTopLeft(minimap);
+    final minimapSize = tester.getSize(minimap);
+    await tester.tapAt(
+      minimapTopLeft +
+          Offset(minimapSize.width * 0.9, minimapSize.height * 0.85),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final preferences = await SharedPreferences.getInstance();
+    final workspaces =
+        jsonDecode(preferences.getString('saved_workspaces')!) as List;
+    final canvasPosition = workspaces.first['canvasPosition'] as List;
+    expect(canvasPosition[0], greaterThan(0));
+    expect(canvasPosition[1], greaterThan(0));
   });
 
   testWidgets('restores a named workspace and saves new workspaces', (
