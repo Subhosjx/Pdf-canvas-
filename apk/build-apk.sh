@@ -18,6 +18,7 @@ if ! command -v flutter >/dev/null 2>&1; then
 fi
 
 flutter pub get
-flutter build apk "--$BUILD_MODE"
-cp "build/app/outputs/flutter-apk/app-$BUILD_MODE.apk" PdfCanvas.apk
-echo "APK saved to: $(pwd)/PdfCanvas.apk"
+flutter build apk "--$BUILD_MODE" --split-per-abi
+cp "build/app/outputs/flutter-apk/app-arm64-v8a-$BUILD_MODE.apk" PdfCanvas.apk
+echo "ARM64 APK saved to: $(pwd)/PdfCanvas.apk"
+echo "Other ABI-specific APKs are in: $(pwd)/build/app/outputs/flutter-apk"
