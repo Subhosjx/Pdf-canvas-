@@ -4,14 +4,19 @@ PDF Canvas is a Flutter app for arranging and reading multiple PDF documents on 
 
 ## Features
 
-- Import one or more PDF files into a workspace.
-- Arrange PDFs as floating windows on a dotted canvas; drag a window by its title bar, resize it from the corner, bring it to the front, or close it.
-- Read each PDF independently, scroll through its pages, and pinch to zoom.
-- Add, edit, and move a sticky note on the canvas.
-- Use the bottom-right minimap to see the full workspace and click or drag to navigate.
-- Create and switch between named workspaces.
-- Automatically save workspace contents and restore them later, including imported PDFs, window positions and sizes, page and zoom state, notes, and canvas position. Use **Save** to save immediately.
-- Store PDFs and workspace data locally on the device; no account or cloud sync is configured.
+```mermaid
+flowchart LR
+    subgraph Canvas["Dotted Workspace Canvas"]
+        W1["Floating PDF Window<br/>scroll · pinch-zoom · resize"]
+        W2["Floating PDF Window<br/>z-index focus · close"]
+        N1["Sticky Note<br/>add · edit · move"]
+    end
+
+    MM["Bottom-Right Minimap<br/>click or drag to pan"] -.-> Canvas
+
+    WS["Named Workspaces<br/>create · switch"] <--> Canvas
+    Canvas -- "Auto-save / Manual Save" --> Local[("Local Device Storage<br/>PDFs · layout · zoom · notes<br/>No account / No cloud")]
+```
 
 Made by @sjx · Dec 2026.
 
@@ -26,6 +31,29 @@ Made by @sjx · Dec 2026.
 4. Use the note button to add or edit a canvas note; drag the note by its header to reposition it.
 5. Open **Workspaces** to create a named workspace or switch between saved workspaces. Changes save automatically; tap the save icon to save immediately.
 
+```mermaid
+mindmap
+  root((PDF Canvas Workspace))
+    Import & Windows
+      Multi-PDF import
+      Drag title bar
+      Corner resize
+      Bring to front / close
+    Reading
+      Independent scroll
+      Pinch to zoom
+    Annotations
+      Sticky notes
+      Create, edit, move
+    Navigation
+      Dotted canvas
+      Minimap click/drag pan
+    Persistence
+      Named workspaces
+      Auto-save + Save button
+      Local-only, no cloud
+
+```
 ##### Author - @SjxSubham
 
 #### Download versions based on device from here
