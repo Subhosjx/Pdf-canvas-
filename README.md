@@ -22,6 +22,15 @@ Made by @sjx · Dec 2026.
 
 ### Support Added for Windows(10,11) , Linux(Debian) 18-12-26
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/b28749d4-2429-47c4-bc67-fb9f550805f1">
+  <img src="https://github.com/user-attachments/assets/b28749d4-2429-47c4-bc67-fb9f550805f1" alt="App icon" width="80" height="80">
+</picture>
+<!-- <img width="267" height="720" alt="PDF Eye Blink Animation" src="https://github.com/user-attachments/assets/fe4e2c07-a888-4e9b-91b6-6dbf9cb4ee02" /> -->
+
+
+
+
 
 ## Use the app
 
