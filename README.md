@@ -17,45 +17,6 @@ Made by @sjx · Dec 2026.
 
 ### Support Added for Windows(10,11) , Linux(Debian) 18-12-26
 
-## Tech stack
-
-- **Flutter** with **Dart** (SDK `>=3.13.0 <4.0.0`, Flutter `>=3.47.0`)
-- **Material 3** UI using `material_ui`
-- `file_picker` for selecting PDFs
-- `pdfrx` for PDF viewing
-- `path_provider` for app document storage
-- `shared_preferences` for saved workspace data
-- **Android** build via Gradle; the GitHub Actions build uses Java 17
-
-## Build the Android APK
-
-Install Flutter 3.47 or newer and the Android SDK, then run from the repository root:
-
-```sh
-./apk/build-apk.sh
-```
-
-The script installs Dart dependencies, builds ABI-specific APKs, and copies the smaller ARM64 APK to `apk/PdfCanvas.apk`. Other architectures are in `apk/build/app/outputs/flutter-apk/`. To build a debug APK instead:
-
-```sh
-./apk/build-apk.sh debug
-```
-
-Install the generated APK on a connected Android device with Android platform tools:
-
-```sh
-adb install -r apk/PdfCanvas.apk
-```
-
-## Desktop builds
-
-The GitHub Actions workflow also builds Windows x64 and Linux x64 packages.
-Download `pdf-canvas-windows` for the complete Windows app bundle (the `.exe`
-requires its neighboring runtime files), or `pdf-canvas-linux` for the `.deb`
-installer. Both artifacts are available from the workflow run.
-
-For local builds, install the Flutter desktop toolchain and run
-`flutter build windows --release` or `flutter build linux --release` from `apk/`.
 
 ## Use the app
 
@@ -65,25 +26,9 @@ For local builds, install the Flutter desktop toolchain and run
 4. Use the note button to add or edit a canvas note; drag the note by its header to reposition it.
 5. Open **Workspaces** to create a named workspace or switch between saved workspaces. Changes save automatically; tap the save icon to save immediately.
 
-## Development
+##### Author - @SjxSubham
 
-Run these commands from `apk/` to fetch dependencies, analyze the Dart code, and run tests:
-
-```sh
-flutter pub get
-flutter analyze
-flutter test
-```
-
-The GitHub Actions workflow runs analysis and tests and builds Android, Windows,
-and Linux release artifacts on relevant pushes and pull requests, or when
-manually triggered. Download `pdf-canvas-apk`, `pdf-canvas-windows`, or
-`pdf-canvas-linux` from a completed workflow run (retained for 30 days).
-
-## Project layout
-
-- `apk/lib/main.dart` — Flutter app and PDF canvas implementation
-- `apk/test/` — widget tests
-- `apk/android/` — Android project configuration
-- `apk/windows/` and `apk/linux/` — desktop runner configuration
-- `.github/workflows/build-pdf-canvas.yml` — CI checks and platform builds
+#### Download versions based on device from here
+### [Linux](https://github.com/Subhosjx/Pdf-canvas-/actions/runs/50363808566/artifacts/17255933716)
+### [Windows](https://github.com/Subhosjx/Pdf-canvas-/actions/runs/50363808566/artifacts/17255623784)
+### [Mobile App](https://github.com/Subhosjx/Pdf-canvas-/actions/runs/50363808566/artifacts/17256542087)
