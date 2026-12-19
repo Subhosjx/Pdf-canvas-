@@ -29,6 +29,4 @@ Made by @sjx · Dec 2026.
 ##### Author - @SjxSubham
 
 #### Download versions based on device from here
-### [Linux](https://github.com/Subhosjx/Pdf-canvas-/actions/runs/50363808566/artifacts/17255933716)
-### [Windows](https://github.com/Subhosjx/Pdf-canvas-/actions/runs/50363808566/artifacts/17255623784)
-### [Mobile App](https://github.com/Subhosjx/Pdf-canvas-/actions/runs/50363808566/artifacts/17256542087)
+### [Linux](https://github.com/Subhosjx/Pdf-canvas-/actions/runs/50363808566/artifacts/17255933716) <> [Windows](https://github.com/Subhosjx/Pdf-canvas-/actions/runs/50363808566/artifacts/17255623784) <> ### [Mobile App](https://github.com/Subhosjx/Pdf-canvas-/actions/runs/50363808566/artifacts/17256542087)
